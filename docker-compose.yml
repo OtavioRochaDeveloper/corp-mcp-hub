@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: corp-mcp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mcp_user
+      POSTGRES_PASSWORD: mcp_secret_dev
+      POSTGRES_DB: corp_ops
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mcp_user -d corp_ops"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - mcp_internal
+
+  corp-mcp-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: corp-mcp-hub
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql://mcp_user:mcp_secret_dev@postgres:5432/corp_ops
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mcp_internal
+
+volumes:
+  postgres_data:
+
+networks:
+  mcp_internal:
+    driver: bridge
