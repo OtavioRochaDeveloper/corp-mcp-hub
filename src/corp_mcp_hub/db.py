@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Protocol
+
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -82,10 +83,9 @@ class PostgresOperationsRepository:
             LIMIT %s;
         """
 
-        with self._pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, values)
-                return list(cur.fetchall())
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(query, values)
+            return list(cur.fetchall())
 
     def get_sla_metrics_by_tier(self) -> list[dict[str, Any]]:
         """Agregação analítica (GROUP BY + FILTER + AVG) de SLA por segmento B2B."""
@@ -102,49 +102,46 @@ class PostgresOperationsRepository:
             ORDER BY total_tickets DESC;
         """
 
-        with self._pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query)
-                return list(cur.fetchall())
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(query)
+            return list(cur.fetchall())
 
     def create_ticket(self, payload: TicketCreateInput, actor: str) -> dict[str, Any]:
         """Criação transacional de chamado + registro de evento de auditoria."""
-        with self._pool.connection() as conn:
-            with conn.transaction():
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "SELECT id, company_name FROM customers WHERE customer_code = %s;",
-                        (payload.customer_code,),
-                    )
-                    customer = cur.fetchone()
-                    if not customer:
-                        raise LookupError(f"Cliente '{payload.customer_code}' não encontrado.")
+        with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, company_name FROM customers WHERE customer_code = %s;",
+                (payload.customer_code,),
+            )
+            customer = cur.fetchone()
+            if not customer:
+                raise LookupError(f"Cliente '{payload.customer_code}' não encontrado.")
 
-                    cur.execute(
-                        """
-                        INSERT INTO tickets (customer_id, title, description, status, priority)
-                        VALUES (%s, %s, %s, 'open', %s)
-                        RETURNING id, title, status, priority, created_at;
-                        """,
-                        (customer["id"], payload.title, payload.description, payload.priority),
-                    )
-                    created = dict(cur.fetchone())
+            cur.execute(
+                """
+                INSERT INTO tickets (customer_id, title, description, status, priority)
+                VALUES (%s, %s, %s, 'open', %s)
+                RETURNING id, title, status, priority, created_at;
+                """,
+                (customer["id"], payload.title, payload.description, payload.priority),
+            )
+            created = dict(cur.fetchone())
 
-                    cur.execute(
-                        """
-                        INSERT INTO ticket_events (ticket_id, event_type, actor, payload)
-                        VALUES (%s, 'ticket_created', %s, %s::jsonb);
-                        """,
-                        (
-                            created["id"],
-                            actor,
-                            f'{{"customer_code": "{payload.customer_code}", "priority": "{payload.priority}"}}',
-                        ),
-                    )
+            cur.execute(
+                """
+                INSERT INTO ticket_events (ticket_id, event_type, actor, payload)
+                VALUES (%s, 'ticket_created', %s, %s::jsonb);
+                """,
+                (
+                    created["id"],
+                    actor,
+                    f'{{"customer_code": "{payload.customer_code}", "priority": "{payload.priority}"}}',
+                ),
+            )
 
-                    created["customer_code"] = payload.customer_code
-                    created["company_name"] = customer["company_name"]
-                    return created
+            created["customer_code"] = payload.customer_code
+            created["company_name"] = customer["company_name"]
+            return created
 
 
 class InMemoryOperationsRepository:

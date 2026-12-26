@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from mcp.server.fastmcp import FastMCP
+
+from mcp.server.mcpserver import MCPServer
 from pydantic import ValidationError
 
 from corp_mcp_hub.clients.rest_client import ExternalRestClient
@@ -23,12 +24,12 @@ def build_mcp_server(
     repo: OperationsRepository,
     rest_client: ExternalRestClient,
     max_response_chars: int = 6000,
-) -> FastMCP:
+) -> MCPServer:
     """
-    Factory do servidor FastMCP com injeção de dependência.
+    Factory do servidor MCP (SDK v2) com injeção de dependência.
     Permite rodar com PostgresOperationsRepository em produção e InMemoryOperationsRepository nos testes/evals.
     """
-    mcp = FastMCP(
+    mcp = MCPServer(
         name="corp-mcp-hub",
         instructions=(
             "Você é um assistente de operações corporativas B2B. "
@@ -163,7 +164,7 @@ def build_mcp_server(
     return mcp
 
 
-def create_production_mcp() -> FastMCP:
+def create_production_mcp() -> MCPServer:
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
     repo = PostgresOperationsRepository(settings.database_url)

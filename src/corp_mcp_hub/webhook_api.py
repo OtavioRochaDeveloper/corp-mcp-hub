@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import hmac
 from typing import Any
+
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from corp_mcp_hub.clients.rest_client import ExternalRestClient
 from corp_mcp_hub.config import get_settings
-from corp_mcp_hub.db import InMemoryOperationsRepository, OperationsRepository, PostgresOperationsRepository
+from corp_mcp_hub.db import (
+    InMemoryOperationsRepository,
+    OperationsRepository,
+    PostgresOperationsRepository,
+)
 from corp_mcp_hub.security import TicketCreateInput, TicketSearchInput, sanitize_payload_for_llm
 
 
@@ -93,7 +98,7 @@ def create_webhook_app(
 def _init_repo_or_fallback(database_url: str) -> OperationsRepository:
     try:
         return PostgresOperationsRepository(database_url)
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         return InMemoryOperationsRepository()
 
 

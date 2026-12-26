@@ -1,6 +1,7 @@
 """Configuração tipada via variáveis de ambiente (12-Factor App)."""
 
 from functools import lru_cache
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 

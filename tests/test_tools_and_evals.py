@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from corp_mcp_hub.db import InMemoryOperationsRepository
 from corp_mcp_hub.mcp_server import build_mcp_server
@@ -40,10 +42,10 @@ def test_pii_masking_protects_lgpd_fields() -> None:
 
 def test_sql_injection_blocked_by_pydantic_schema() -> None:
     """Eval de segurança: garante que payloads maliciosos não passam da borda da ferramenta."""
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         TicketSearchInput(status="open' OR '1'='1")  # type: ignore[arg-type]
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         TicketCreateInput(
             customer_code="CLI-001; DROP TABLE tickets;--",
             title="Tentativa maliciosa",
@@ -80,7 +82,7 @@ async def test_mcp_tool_catalog_and_function_calling_eval() -> None:
         "search_tickets",
         {"status": "open", "priority": "critical", "limit": 5},
     )
-    payload_text = search_result[0].text
+    payload_text = search_result.content[0].text
     parsed = json.loads(payload_text)
     assert parsed["ok"] is True
     assert parsed["count"] == 1
@@ -89,7 +91,7 @@ async def test_mcp_tool_catalog_and_function_calling_eval() -> None:
 
     # Execução 2: métrica agregada de SLA
     sla_result = await mcp.call_tool("get_sla_metrics_by_tier", {})
-    sla_parsed = json.loads(sla_result[0].text)
+    sla_parsed = json.loads(sla_result.content[0].text)
     assert sla_parsed["ok"] is True
     assert len(sla_parsed["data"]) == 2
 
@@ -103,9 +105,15 @@ async def test_mcp_tool_catalog_and_function_calling_eval() -> None:
             "description": "Tag corporativa sem leitura em duas praças consecutivas.",
         },
     )
-    create_parsed = json.loads(create_result[0].text)
+    create_parsed = json.loads(create_result.content[0].text)
     assert create_parsed["ok"] is True
     assert create_parsed["data"]["customer_code"] == "CLI-001"
+
+    # Execução 4: consulta assíncrona de API REST externa
+    ext_result = await mcp.call_tool("fetch_external_status", {"service_name": "billing-gateway"})
+    ext_parsed = json.loads(ext_result.content[0].text)
+    assert ext_parsed["ok"] is True
+    assert ext_parsed["data"]["status"] == "operational"
 
 
 def test_webhook_rejects_invalid_secret_and_accepts_valid_event() -> None:
